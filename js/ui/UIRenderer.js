@@ -236,22 +236,23 @@ export class UIRenderer {
 
     const currentUserName = currentUser ? currentUser.nombre : "Técnico";
 
-    // COLUMNA 1: EN ESPERA DE TÉCNICO (Con número correlativo destacado)
+    // COLUMNA 1: EN ESPERA
     const colEspera = document.getElementById("list-col-espera");
     colEspera.innerHTML =
       esperaList.length === 0
         ? `<div class="text-center py-8 px-4 text-slate-400 text-xs">No hay equipos en espera para ${selectedDate}.</div>`
         : esperaList
-          .map((item) => {
-            const baseRec = item.recepcionTimestamp || buildLocalTimestamp(item.fecha, item.horaRecepcion);
-            const liveWaitMin = Math.max(0, Math.round((nowTimestamp - baseRec) / 60000));
-            return `
+            .map((item) => {
+              const baseRec = item.recepcionTimestamp || buildLocalTimestamp(item.fecha, item.horaRecepcion);
+              const liveWaitMin = Math.max(0, Math.round((nowTimestamp - baseRec) / 60000));
+              return `
                 <div class="p-4 rounded-xl border border-amber-200 bg-amber-50/30 hover:border-amber-400 transition space-y-3">
                   <div class="flex items-start justify-between gap-2">
                     <div>
                       <div class="flex items-center gap-2 flex-wrap">
                         ${this.renderTicketBadge(item.numeroDia, "lg")}
                         <span class="font-mono font-extrabold text-sm text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-300">${item.serieEquipo}</span>
+                        ${this.renderAttentionBadge(item.tipoAtencion, item.numeroSdp)}
                       </div>
                       <p class="text-xs font-bold text-slate-800 mt-2">${item.nombreBeneficiario}</p>
                       <p class="text-[11px] text-slate-500">CE ${item.codigoCE} — ${item.nombreCE}</p>
@@ -278,32 +279,45 @@ export class UIRenderer {
                   </button>
                 </div>
               `;
-          })
-          .join("");
+            })
+            .join("");
 
-    // COLUMNA 2: EN REPARACIÓN (Con número correlativo en cabecera y junto a la serie)
+    // COLUMNA 2: EN REPARACIÓN (Bloqueado si es de otro técnico)
     const colRep = document.getElementById("list-col-reparacion");
     colRep.innerHTML =
       repList.length === 0
         ? `<div class="text-center py-8 px-4 text-slate-400 text-xs">No hay equipos reparándose actualmente en ${selectedDate}.</div>`
         : repList
-          .map((item) => {
-            const baseIni = item.inicioReparacionTimestamp || nowTimestamp;
-            const liveRepairMin = Math.max(0, Math.round((nowTimestamp - baseIni) / 60000));
-            return `
-                <div class="p-4 rounded-xl border-2 border-blue-300 bg-blue-50/30 space-y-3">
-                  <div class="flex items-center justify-between gap-2 bg-blue-900 text-white px-3 py-2 rounded-lg">
+            .map((item) => {
+              const baseIni = item.inicioReparacionTimestamp || nowTimestamp;
+              const liveRepairMin = Math.max(0, Math.round((nowTimestamp - baseIni) / 60000));
+              const isMine = item.tecnicoReparacion === currentUserName;
+
+              const actionButtonHtml = isMine
+                ? `<button type="button" data-action="finish" data-id="${item.id}" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-2 transition">
+                     <i data-lucide="check-square" class="w-4 h-4 pointer-events-none"></i>
+                     Solventar / Finalizar #${item.numeroDia || "—"}
+                   </button>`
+                : `<button type="button" data-action="finish-locked" data-id="${item.id}" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-200 hover:bg-amber-100 text-slate-700 hover:text-amber-950 border border-slate-300 hover:border-amber-400 flex items-center justify-center gap-2 transition">
+                     <i data-lucide="lock" class="w-4 h-4 text-amber-600 pointer-events-none"></i>
+                     Bloqueado • Caso de ${item.tecnicoReparacion}
+                   </button>`;
+
+              return `
+                <div class="p-4 rounded-xl border-2 ${isMine ? "border-blue-400 bg-blue-50/40" : "border-slate-300 bg-slate-50/60"} space-y-3">
+                  <div class="flex items-center justify-between gap-2 ${isMine ? "bg-blue-900" : "bg-slate-800"} text-white px-3 py-2 rounded-lg">
                     <span class="text-xs font-bold flex items-center gap-1.5 truncate">
                       ${this.renderTicketBadge(item.numeroDia, "header")}
                       <i data-lucide="user-check" class="w-3.5 h-3.5 text-sky-300 shrink-0"></i>
                       <span class="truncate">${item.tecnicoReparacion}</span>
                     </span>
-                    <span class="text-[11px] font-mono bg-blue-800 px-2 py-0.5 rounded shrink-0">Agarró: ${item.horaInicioReparacion}</span>
+                    <span class="text-[11px] font-mono bg-black/25 px-2 py-0.5 rounded shrink-0">Agarró: ${item.horaInicioReparacion}</span>
                   </div>
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
                       ${this.renderTicketBadge(item.numeroDia, "lg")}
                       <span class="font-mono font-extrabold text-sm text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-300">${item.serieEquipo}</span>
+                      ${this.renderAttentionBadge(item.tipoAtencion, item.numeroSdp)}
                     </div>
                     <p class="text-xs font-bold text-slate-800 mt-2">${item.nombreBeneficiario}</p>
                     <p class="text-[11px] text-slate-500">CE ${item.codigoCE} — ${item.nombreCE}</p>
@@ -321,25 +335,22 @@ export class UIRenderer {
                       <span class="font-extrabold text-blue-950 text-xs">${formatDurationMinutes(liveRepairMin)}</span>
                     </div>
                   </div>
-                  <button type="button" data-action="finish" data-id="${item.id}" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-2 transition">
-                    <i data-lucide="check-square" class="w-4 h-4 pointer-events-none"></i>
-                    Solventar / Finalizar #${item.numeroDia || "—"}
-                  </button>
+                  ${actionButtonHtml}
                 </div>
               `;
-          })
-          .join("");
+            })
+            .join("");
 
-    // COLUMNA 3: REPARACIONES FINALIZADAS (Con número correlativo destacado)
+    // COLUMNA 3: REPARACIONES FINALIZADAS
     const colFin = document.getElementById("list-col-finalizados");
     colFin.innerHTML =
       finList.length === 0
         ? `<div class="text-center py-8 px-4 text-slate-400 text-xs">Aún no hay equipos finalizados en ${selectedDate}.</div>`
         : finList
-          .map(
-            (item) => `
+            .map(
+              (item) => `
               <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/25 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     ${this.renderTicketBadge(item.numeroDia, "lg")}
                     <span class="font-mono font-extrabold text-xs text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-300">${item.serieEquipo}</span>
@@ -347,8 +358,10 @@ export class UIRenderer {
                   ${this.renderResolutionBadge(item.resolucion)}
                 </div>
                 <div>
+                  <div class="mb-1">${this.renderAttentionBadge(item.tipoAtencion, item.numeroSdp)}</div>
                   <p class="text-xs font-bold text-slate-800">${item.nombreBeneficiario}</p>
                   <p class="text-[11px] text-slate-600">Solventado por: <strong class="text-slate-900">${item.tecnicoReparacion}</strong></p>
+                  ${this.renderDamagedPartsBadges(item.piezasDanadas)}
                 </div>
                 <div class="bg-white p-2.5 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-700 space-y-1">
                   <div class="flex justify-between">
@@ -370,8 +383,8 @@ export class UIRenderer {
                 </div>
               </div>
             `
-          )
-          .join("");
+            )
+            .join("");
   }
 
   renderGlobalHistory(allCount, filteredGlobalRecords, isAdmin) {
@@ -427,6 +440,44 @@ export class UIRenderer {
         `;
       })
       .join("");
+  }
+
+  renderAttentionBadge(tipoAtencion, numeroSdp = "") {
+    const tipo = tipoAtencion || "Atención Regular";
+    const norm = tipo.toLowerCase();
+
+    let cls = "bg-sky-50 text-sky-800 border-sky-200";
+    if (norm.includes("priorizado")) {
+      cls = "bg-rose-100 text-rose-900 border-rose-300 font-extrabold";
+    } else if (norm.includes("modernizaci")) {
+      cls = "bg-indigo-100 text-indigo-900 border-indigo-300";
+    } else if (norm.includes("sdp")) {
+      cls = "bg-purple-100 text-purple-900 border-purple-300";
+    } else if (norm.includes("sustituci")) {
+      cls = "bg-teal-100 text-teal-900 border-teal-300";
+    } else if (norm.includes("lista de espera")) {
+      cls = "bg-amber-100 text-amber-900 border-amber-300";
+    }
+
+    const sdpTag = numeroSdp
+      ? `<span class="ml-1.5 pl-1.5 border-l border-purple-300 font-mono font-extrabold text-purple-950">#${numeroSdp}</span>`
+      : "";
+
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border ${cls}">${tipo}${sdpTag}</span>`;
+  }
+
+  renderDamagedPartsBadges(piezasDanadas) {
+    if (!Array.isArray(piezasDanadas) || piezasDanadas.length === 0) return "";
+    return `
+      <div class="flex flex-wrap gap-1 mt-1.5">
+        ${piezasDanadas
+          .map(
+            (p) =>
+              `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">✕ ${p}</span>`
+          )
+          .join("")}
+      </div>
+    `;
   }
 
   renderAdminPanel(usersList, allRecords) {

@@ -5,11 +5,12 @@ import {
 import {
   collection,
   doc,
-  addDoc,
   updateDoc,
   deleteDoc,
   getDocs,
   setDoc,
+  writeBatch,
+  arrayUnion,
   onSnapshot,
   query,
   where,
@@ -17,7 +18,11 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 import { auth, db, COLLECTIONS } from "../config/firebaseConfig.js";
-import { DEFAULT_USERS } from "../config/constants.js";
+import {
+  DEFAULT_USERS,
+  PIEZAS_DANADAS_INICIALES,
+  TIPOS_ATENCION_INICIALES
+} from "../config/constants.js";
 
 const COUNTERS_COLLECTION = "contadores_diarios";
 
@@ -28,6 +33,7 @@ export class FirestoreService {
     this.recordsRef = collection(this.db, COLLECTIONS.EQUIPOS);
     this.usersRef = collection(this.db, COLLECTIONS.USUARIOS);
     this.unsubscribeDailyListener = null;
+    this.seedingUsers = false;
   }
 
   initAuth(onReadyCallback, onErrorCallback) {
@@ -46,18 +52,38 @@ export class FirestoreService {
   subscribeUsers(onUsersUpdate) {
     return onSnapshot(this.usersRef, async (snapshot) => {
       if (snapshot.empty) {
-        for (const u of DEFAULT_USERS) {
-          await addDoc(this.usersRef, u);
+        if (this.seedingUsers) return;
+        this.seedingUsers = true;
+        try {
+          const batch = writeBatch(this.db);
+          for (const u of DEFAULT_USERS) {
+            const userDocRef = doc(this.db, COLLECTIONS.USUARIOS, u.usuario.toLowerCase());
+            batch.set(userDocRef, { ...u, createdAt: Date.now() }, { merge: true });
+          }
+          await batch.commit();
+        } finally {
+          this.seedingUsers = false;
         }
         return;
       }
-      const users = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      onUsersUpdate(users);
+
+      const uniqueMap = new Map();
+      snapshot.docs.forEach((d) => {
+        const data = { id: d.id, ...d.data() };
+        const key = (data.usuario || d.id).toLowerCase();
+        if (!uniqueMap.has(key)) {
+          uniqueMap.set(key, data);
+        }
+      });
+
+      onUsersUpdate(Array.from(uniqueMap.values()));
     });
   }
 
   async createUser(userData) {
-    return await addDoc(this.usersRef, userData);
+    const cleanUsername = userData.usuario.trim().toLowerCase();
+    const userDocRef = doc(this.db, COLLECTIONS.USUARIOS, cleanUsername);
+    return await setDoc(userDocRef, { ...userData, usuario: cleanUsername, createdAt: Date.now() });
   }
 
   async updateUser(userId, updatedFields) {
@@ -159,5 +185,61 @@ export class FirestoreService {
     }
 
     return { counterReset: false };
+  }
+
+  subscribeCustomParts(onPartsUpdate) {
+    const docRef = doc(this.db, "configuracion_sistema", "piezas_taller");
+    return onSnapshot(docRef, async (snap) => {
+      if (!snap.exists()) {
+        await setDoc(docRef, {
+          lista: PIEZAS_DANADAS_INICIALES,
+          updatedAt: Date.now()
+        });
+        onPartsUpdate([...PIEZAS_DANADAS_INICIALES]);
+        return;
+      }
+      const lista = Array.isArray(snap.data().lista) ? snap.data().lista : PIEZAS_DANADAS_INICIALES;
+      onPartsUpdate(lista);
+    });
+  }
+
+  async addCustomPartTag(newPartName) {
+    const docRef = doc(this.db, "configuracion_sistema", "piezas_taller");
+    return await setDoc(
+      docRef,
+      {
+        lista: arrayUnion(newPartName),
+        updatedAt: Date.now()
+      },
+      { merge: true }
+    );
+  }
+
+  subscribeAttentionTypes(onTypesUpdate) {
+    const docRef = doc(this.db, "configuracion_sistema", "tipos_atencion");
+    return onSnapshot(docRef, async (snap) => {
+      if (!snap.exists()) {
+        await setDoc(docRef, {
+          lista: TIPOS_ATENCION_INICIALES,
+          updatedAt: Date.now()
+        });
+        onTypesUpdate([...TIPOS_ATENCION_INICIALES]);
+        return;
+      }
+      const lista = Array.isArray(snap.data().lista) ? snap.data().lista : TIPOS_ATENCION_INICIALES;
+      onTypesUpdate(lista);
+    });
+  }
+
+  async addAttentionTypeTag(newTypeName) {
+    const docRef = doc(this.db, "configuracion_sistema", "tipos_atencion");
+    return await setDoc(
+      docRef,
+      {
+        lista: arrayUnion(newTypeName),
+        updatedAt: Date.now()
+      },
+      { merge: true }
+    );
   }
 }

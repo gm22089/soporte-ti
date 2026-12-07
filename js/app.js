@@ -1,7 +1,9 @@
 import {
   GRADOS_ESCOLARES,
   FALLAS_FRECUENTES,
-  OPCIONES_RESOLUCION
+  OPCIONES_RESOLUCION,
+  TIPOS_ATENCION_INICIALES,
+  PIEZAS_DANADAS_INICIALES
 } from "./config/constants.js";
 import { CeCatalogService } from "./services/CeCatalogService.js";
 import {
@@ -35,6 +37,10 @@ class SoporteTIApp {
     this.traeCargador = true;
     this.tipoBeneficiario = "Estudiante";
     this.manualTimeEdited = false;
+
+    this.availableAttentionTypes = [...TIPOS_ATENCION_INICIALES];
+    this.availableParts = [...PIEZAS_DANADAS_INICIALES];
+    this.selectedDamagedParts = [];
 
     this.activeRecordForModal = null;
     this.selectedResolution = "Reparación en sede";
@@ -130,7 +136,132 @@ class SoporteTIApp {
     });
   }
 
+  renderAttentionTypeChips() {
+    const attContainer = document.getElementById("attention-type-chips");
+    const currentVal = document.getElementById("rec-tipo-atencion")?.value || "Atención Regular";
+    if (!attContainer) return;
+
+    attContainer.innerHTML = this.availableAttentionTypes
+      .map((tipo) => {
+        const isSelected = currentVal.toLowerCase() === tipo.toLowerCase();
+        return `<button type="button" data-atencion="${tipo}" class="att-chip px-2.5 py-1 rounded-lg text-xs font-bold border transition ${
+          isSelected
+            ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+            : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
+        }">${tipo}</button>`;
+      })
+      .join("");
+      this.toggleSdpField();
+  }
+
+  toggleSdpField() {
+    const val = (document.getElementById("rec-tipo-atencion")?.value || "").trim().toLowerCase();
+    const isSdp = val.includes("sdp");
+    const wrapper = document.getElementById("sdp-number-wrapper");
+    const sdpInput = document.getElementById("rec-numero-sdp");
+    if (!wrapper || !sdpInput) return;
+
+    wrapper.classList.toggle("hidden", !isSdp);
+    sdpInput.required = isSdp;
+    if (!isSdp) {
+      sdpInput.value = "";
+    }
+  }
+
+  async handleAddNewAttentionTag() {
+    const input = document.getElementById("rec-tipo-atencion");
+    if (!input) return;
+    const raw = input.value.trim();
+    if (!raw) return;
+
+    const formatted = raw.charAt(0).toUpperCase() + raw.slice(1);
+    const existing = this.availableAttentionTypes.find((t) => t.toLowerCase() === formatted.toLowerCase());
+    input.value = existing || formatted;
+
+    if (existing) {
+      this.renderAttentionTypeChips();
+      this.toast.show(`La etiqueta "${existing}" ya existe en la lista.`, "info");
+      return;
+    }
+
+    try {
+      await this.dbService.addAttentionTypeTag(formatted);
+      this.toast.show(`Tipo de atención "${formatted}" guardado para todos.`, "success");
+    } catch (err) {
+      this.toast.show("No se pudo guardar la etiqueta en Firestore.", "error");
+    }
+  }
+
+  renderFinishPartsSelector() {
+    const container = document.getElementById("finish-parts-container");
+    const countEl = document.getElementById("finish-parts-count");
+    if (!container) return;
+
+    if (countEl) {
+      countEl.textContent = `${this.selectedDamagedParts.length} seleccionadas`;
+    }
+
+    container.innerHTML = this.availableParts
+      .map((part) => {
+        const isSelected = this.selectedDamagedParts.includes(part);
+        return `
+          <button type="button" data-part="${part}" class="part-tag-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 ${
+            isSelected
+              ? "bg-rose-600 text-white border-rose-600 shadow-xs"
+              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
+          }">
+            <span>${isSelected ? "✓" : "+"}</span>
+            <span>${part}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    container.querySelectorAll(".part-tag-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = btn.dataset.part;
+        if (this.selectedDamagedParts.includes(p)) {
+          this.selectedDamagedParts = this.selectedDamagedParts.filter((item) => item !== p);
+        } else {
+          this.selectedDamagedParts.push(p);
+        }
+        this.renderFinishPartsSelector();
+      });
+    });
+  }
+
+  async handleAddNewPartTag() {
+    const input = document.getElementById("input-new-part-tag");
+    if (!input) return;
+    const raw = input.value.trim();
+    if (!raw) return;
+
+    const formatted = raw.charAt(0).toUpperCase() + raw.slice(1);
+    const existing = this.availableParts.find((p) => p.toLowerCase() === formatted.toLowerCase());
+    const targetName = existing || formatted;
+
+    if (!this.selectedDamagedParts.includes(targetName)) {
+      this.selectedDamagedParts.push(targetName);
+    }
+
+    input.value = "";
+
+    if (!existing) {
+      try {
+        await this.dbService.addCustomPartTag(formatted);
+        this.toast.show(`Etiqueta "${formatted}" guardada para todo el taller.`, "success");
+      } catch (err) {
+        this.toast.show("No se pudo guardar la nueva etiqueta en Firestore.", "error");
+      }
+    } else {
+      this.renderFinishPartsSelector();
+      this.toast.show(`La pieza "${existing}" ya existía y fue seleccionada.`, "info");
+    }
+  }
+
   initStaticOptions() {
+    this.renderAttentionTypeChips();
+
     const fillSelect = (id, items) => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = items.map((val) => `<option value="${val}">${val}</option>`).join("");
@@ -209,6 +340,18 @@ class SoporteTIApp {
 
     this.dbService.initAuth(
       () => {
+        this.dbService.subscribeAttentionTypes((typesList) => {
+          this.availableAttentionTypes = typesList;
+          this.renderAttentionTypeChips();
+        });
+
+        this.dbService.subscribeCustomParts((partsList) => {
+          this.availableParts = partsList;
+          if (!document.getElementById("modal-finish")?.classList.contains("hidden")) {
+            this.renderFinishPartsSelector();
+          }
+        });
+
         this.dbService.subscribeUsers((users) => {
           this.usersList = users;
           loginStatus.textContent = `Conexión lista (${users.length} cuentas autorizadas)`;
@@ -349,6 +492,33 @@ class SoporteTIApp {
   }
 
   bindEvents() {
+    this.bind("btn-cancel-other-tech", "click", () => this.closeModal("modal-confirm-other-tech"));
+    this.bind("btn-proceed-other-tech", "click", () => {
+      const record = this.activeRecordForModal;
+      this.closeModal("modal-confirm-other-tech");
+      if (record) this.openFinishModal(record);
+    });
+
+    this.bind("attention-type-chips", "click", (e) => {
+      const btn = e.target.closest(".att-chip");
+      if (!btn) return;
+      const input = document.getElementById("rec-tipo-atencion");
+      if (input) {
+        input.value = btn.dataset.atencion;
+        this.renderAttentionTypeChips();
+      }
+    });
+    this.bind("rec-tipo-atencion", "input", () => this.renderAttentionTypeChips());
+    this.bind("btn-save-attention-tag", "click", () => this.handleAddNewAttentionTag());
+
+    this.bind("btn-add-part-tag", "click", () => this.handleAddNewPartTag());
+    this.bind("input-new-part-tag", "keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.handleAddNewPartTag();
+      }
+    });
+
     this.bind("form-login", "submit", async (e) => {
       e.preventDefault();
       const username = document.getElementById("login-username").value.trim().toLowerCase();
@@ -556,6 +726,7 @@ class SoporteTIApp {
         if (action === "detail") this.openDetailModal(record);
         if (action === "grab") this.grabEquipmentDirectly(record);
         if (action === "finish") this.openFinishModal(record);
+        if (action === "finish-locked") this.openOtherTechConfirmModal(record);
         if (action === "edit" && this.currentUser?.rol === "ADMIN") this.openEditRecordModal(record);
         if (action === "delete" && this.currentUser?.rol === "ADMIN") this.openDeleteModal(record);
       }
@@ -734,6 +905,7 @@ class SoporteTIApp {
           (item.nombreBeneficiario || "").toLowerCase().includes(q) ||
           (item.codigoCE || "").toLowerCase().includes(q) ||
           (item.nombreCE || "").toLowerCase().includes(q) ||
+          (item.tipoAtencion || "").toLowerCase().includes(q) ||
           (item.tecnicoRecepcion || "").toLowerCase().includes(q) ||
           (item.tecnicoReparacion || "").toLowerCase().includes(q)
         );
@@ -761,6 +933,7 @@ class SoporteTIApp {
             (item.nombreBeneficiario || "").toLowerCase().includes(q) ||
             (item.codigoCE || "").toLowerCase().includes(q) ||
             (item.nombreCE || "").toLowerCase().includes(q) ||
+            (item.tipoAtencion || "").toLowerCase().includes(q) ||
             (item.nombreResponsable || "").toLowerCase().includes(q) ||
             (item.tecnicoRecepcion || "").toLowerCase().includes(q) ||
             (item.tecnicoTicket || "").toLowerCase().includes(q) ||
@@ -797,9 +970,21 @@ class SoporteTIApp {
     const fecha = document.getElementById("rec-fecha").value;
     const horaRecepcion = document.getElementById("rec-hora").value || getCurrentTimeString();
     const serieEquipo = document.getElementById("rec-serie").value.trim().toUpperCase();
+    const tipoAtencion = document.getElementById("rec-tipo-atencion").value.trim() || "Atención Regular";
+    const isSdp = tipoAtencion.toLowerCase().includes("sdp");
+    const numeroSdp = isSdp ? (document.getElementById("rec-numero-sdp")?.value.trim().toUpperCase() || "") : "";
+
+    if (isSdp && !numeroSdp) {
+      this.toast.show("Debes ingresar el Número / ID de SDP para este tipo de atención.", "error");
+      if (submitBtn) submitBtn.disabled = false;
+      document.getElementById("rec-numero-sdp")?.focus();
+      return;
+    }
 
     const newRecord = {
       fecha,
+      tipoAtencion,
+      numeroSdp,
       tipoBeneficiario: this.tipoBeneficiario,
       identificacionBeneficiario: document.getElementById("rec-id-beneficiario").value.trim(),
       nombreBeneficiario: document.getElementById("rec-nombre-beneficiario").value.trim(),
@@ -828,6 +1013,7 @@ class SoporteTIApp {
       finReparacionTimestamp: null,
       tiempoReparacionMinutos: null,
       resolucion: "",
+      piezasDanadas: [],
       notaTecnica: "",
       historialCorrecciones: [],
       createdAt: Date.now()
@@ -856,6 +1042,9 @@ class SoporteTIApp {
       document.getElementById("rec-dui-responsable").value = "";
       document.getElementById("rec-nombre-responsable").value = "";
       document.getElementById("rec-dano").value = "";
+      const sdpInput = document.getElementById("rec-numero-sdp");
+      if (sdpInput) sdpInput.value = "";
+      this.toggleSdpField();
       document.getElementById("rec-serie").focus();
     } catch (err) {
       console.error(err);
@@ -887,9 +1076,23 @@ class SoporteTIApp {
     }
   }
 
+  openOtherTechConfirmModal(record) {
+    this.activeRecordForModal = record;
+    const textEl = document.getElementById("other-tech-warning-text");
+    if (textEl) {
+      textEl.innerHTML = `
+        El equipo <strong class="font-mono">#${record.numeroDia || "—"} (${record.serieEquipo})</strong> está siendo reparado actualmente por 
+        <strong class="text-blue-900">${record.tecnicoReparacion}</strong>.<br><br>
+        ¿Estás seguro de que deseas finalizar esta reparación en su lugar?
+      `;
+    }
+    document.getElementById("modal-confirm-other-tech").classList.remove("hidden");
+  }
+
   openFinishModal(record) {
     this.activeRecordForModal = record;
     this.selectedResolution = "Reparación en sede";
+    this.selectedDamagedParts = [];
     document.getElementById("finish-nota").value = "";
     document.getElementById("finish-info-box").innerHTML = `
       <div><span class="text-slate-500 block">Etiqueta / Serie:</span><strong class="font-mono text-sm">#${record.numeroDia || "—"} • ${record.serieEquipo}</strong></div>
@@ -919,6 +1122,7 @@ class SoporteTIApp {
     };
 
     renderOptions();
+    this.renderFinishPartsSelector();
     document.getElementById("modal-finish").classList.remove("hidden");
   }
 
@@ -934,7 +1138,9 @@ class SoporteTIApp {
       await this.dbService.updateRecord(record.id, {
         estado: "Finalizado",
         resolucion: this.selectedResolution,
+        piezasDanadas: [...this.selectedDamagedParts],
         notaTecnica: document.getElementById("finish-nota").value.trim(),
+        finalizadoPorNombre: this.currentUser?.nombre || record.tecnicoReparacion,
         horaFinReparacion: horaFin,
         horaFinalizacionProceso: horaFin,
         finReparacionTimestamp: now,
@@ -949,6 +1155,7 @@ class SoporteTIApp {
 
   openEditRecordModal(record) {
     this.activeRecordForModal = record;
+    document.getElementById("edit-rec-numero-sdp").value = record.numeroSdp || "";
     document.getElementById("edit-rec-id").value = record.id;
     document.getElementById("edit-rec-fecha").value = record.fecha;
     document.getElementById("edit-rec-serie").value = record.serieEquipo;
@@ -962,6 +1169,7 @@ class SoporteTIApp {
     document.getElementById("edit-rec-celular").value = record.celular || "";
     document.getElementById("edit-rec-dui-resp").value = record.duiResponsable || "";
     document.getElementById("edit-rec-nombre-resp").value = record.nombreResponsable || "";
+    document.getElementById("edit-rec-tipo-atencion").value = record.tipoAtencion || "Atención Regular";
     document.getElementById("edit-rec-dano").value = record.danoReportado;
     document.getElementById("edit-rec-tec-rec").value = record.tecnicoRecepcion;
     document.getElementById("edit-rec-tec-tkt").value = record.tecnicoTicket;
@@ -981,7 +1189,7 @@ class SoporteTIApp {
     const motivoInput = document.getElementById("edit-rec-motivo").value.trim();
     const motivo = motivoInput || "Modificación administrativa directa";
 
-    const resumenAnterior = `#${oldRec.numeroDia || "—"} | Serie: ${oldRec.serieEquipo} | CE: ${oldRec.codigoCE} | Beneficiario: ${oldRec.nombreBeneficiario} (${oldRec.identificacionBeneficiario}) | Rec: ${oldRec.tecnicoRecepcion} | Estado: ${oldRec.estado}`;
+    const resumenAnterior = `#${oldRec.numeroDia || "—"} | Serie: ${oldRec.serieEquipo} | Atención: ${oldRec.tipoAtencion || "Atención Regular"} | CE: ${oldRec.codigoCE} | Beneficiario: ${oldRec.nombreBeneficiario}`;
 
     const nuevaCorreccion = {
       fechaHora: `${getLocalDateString(0)} ${getCurrentTimeString()}`,
@@ -995,6 +1203,7 @@ class SoporteTIApp {
 
     const updatedFields = {
       fecha: document.getElementById("edit-rec-fecha").value,
+      numeroSdp: document.getElementById("edit-rec-numero-sdp").value.trim().toUpperCase(),
       serieEquipo: document.getElementById("edit-rec-serie").value.trim().toUpperCase(),
       traeCargador: document.getElementById("edit-rec-cargador").value === "true",
       codigoCE: document.getElementById("edit-rec-codigo-ce").value.trim(),
@@ -1006,6 +1215,7 @@ class SoporteTIApp {
       celular: document.getElementById("edit-rec-celular").value.trim(),
       duiResponsable: document.getElementById("edit-rec-dui-resp").value.trim(),
       nombreResponsable: document.getElementById("edit-rec-nombre-resp").value.trim(),
+      tipoAtencion: document.getElementById("edit-rec-tipo-atencion").value.trim() || "Atención Regular",
       danoReportado: document.getElementById("edit-rec-dano").value.trim(),
       tecnicoRecepcion: document.getElementById("edit-rec-tec-rec").value,
       tecnicoTicket: document.getElementById("edit-rec-tec-tkt").value,

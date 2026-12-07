@@ -71,3 +71,30 @@ export const OPCIONES_RESOLUCION = [
     colorCard: "border-purple-500 bg-purple-50/70"
   }
 ];
+
+export const TIPOS_ATENCION_INICIALES = [
+  "Atención Regular",
+  "Lista de espera",
+  "Modernización",
+  "Priorizado",
+  "SDP",
+  "Sustitución"
+];
+
+export const PIEZAS_DANADAS_INICIALES = [
+  "Software / Sistema Operativo",
+  "Pantalla / Display",
+  "Batería",
+  "Teclado",
+  "Touchpad",
+  "Puerto de carga / Pin",
+  "Cargador",
+  "Tarjeta Madre / Board",
+  "Memoria RAM",
+  "Disco SSD / Almacenamiento",
+  "Cámara",
+  "Bocinas / Audio",
+  "Carcasa / Bisagras",
+  "Flex de video / Datos",
+  "Botón de encendido"
+];
