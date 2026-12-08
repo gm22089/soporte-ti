@@ -17,6 +17,30 @@ import { ToastManager } from "./ui/ToastManager.js";
 import { UIRenderer } from "./ui/UIRenderer.js";
 
 class SoporteTIApp {
+
+  initTheme() {
+    const isDark = document.documentElement.classList.contains("dark");
+    this.updateThemeIcons(isDark);
+  }
+
+  toggleTheme() {
+    const html = document.documentElement;
+    const isDark = html.classList.toggle("dark");
+    try {
+      localStorage.setItem("soporte_ti_theme", isDark ? "dark" : "light");
+    } catch (e) {
+      // Ignorar si Tracking Prevention bloquea localStorage
+    }
+    this.updateThemeIcons(isDark);
+  }
+
+  updateThemeIcons(isDark) {
+    const sun = document.getElementById("theme-icon-sun");
+    const moon = document.getElementById("theme-icon-moon");
+    if (sun) sun.classList.toggle("hidden", !isDark);
+    if (moon) moon.classList.toggle("hidden", isDark);
+  }
+
   constructor() {
     this.dbService = new FirestoreService();
     this.ceService = new CeCatalogService();
@@ -52,6 +76,7 @@ class SoporteTIApp {
   }
 
   async init() {
+    this.initTheme();
     await this.loadBaseViews();
     this.initStaticOptions();
     this.bindEvents();
@@ -492,6 +517,7 @@ class SoporteTIApp {
   }
 
   bindEvents() {
+    this.bind("btn-toggle-theme", "click", () => this.toggleTheme());
     this.bind("btn-cancel-other-tech", "click", () => this.closeModal("modal-confirm-other-tech"));
     this.bind("btn-proceed-other-tech", "click", () => {
       const record = this.activeRecordForModal;
