@@ -112,7 +112,7 @@ html.dark .hover\:bg-slate-50\/80:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark .hover\:bg-slate-100\/70:hover,
 html.dark .hover\:bg-blue-50\/30:hover {
-  background-color: rgba(82, 105, 143, 0.55) !important; /* slate-800 sutil */
+  background-color: rgb(255, 255, 255) !important; /* slate-800 sutil */
 }
 
 /* Hover claro y legible en filas de tablas (Modo Claro) */
